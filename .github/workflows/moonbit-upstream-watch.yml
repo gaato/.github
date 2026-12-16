@@ -5,9 +5,9 @@ name: MoonBit upstream watch
 # canary turns red, and nobody owns looking at what the release offers.
 #
 # A release is reviewable once gaato/moonbit-docker has published its image,
-# because the review pins CI to that image. There is at most one open review
-# issue: a newer release retitles it rather than opening a second, since one
-# round always reviews the whole difference from the last reviewed release.
+# because the review pins CI to that image. Keep one open review per channel.
+# The official installer may advance to an RC while the final release is still
+# in use. Retitling its review would lose track of the remaining final users.
 # Closing the issue ends the round; a closed issue for the same release is not
 # reopened.
 
@@ -32,16 +32,19 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          prefix='MoonBit upstream review: '
-
-          # moonc reports "v0.10.20+65efd5b93 (2026-11-05)".
+          # e.g. "v0.10.22+124d61d05 (2026-11-19)" or "v1.0.0-rc2+ca74ebe6d …".
           version=$(curl --proto '=https' --tlsv1.2 -fsSL https://cli.moonbitlang.com/version.json \
             | jq -r '.items[] | select(.name == "moonc") | .version' \
             | sed -E 's/^v([^ ]+).*/\1/')
-          if ! [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+\+[0-9a-f]+$ ]]; then
+          if ! [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(-rc[1-9][0-9]*)?\+[0-9a-f]+$ ]]; then
             echo "::error::Unexpected moonc version: $version"
             exit 1
           fi
+
+          case "$version" in
+            *-rc*) prefix='MoonBit RC review: ' ;;
+            *)     prefix='MoonBit upstream review: ' ;;
+          esac
 
           published=$(curl --proto '=https' --tlsv1.2 -fsSL \
             https://raw.githubusercontent.com/gaato/moonbit-docker/main/versions.json \

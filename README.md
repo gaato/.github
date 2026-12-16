@@ -5,7 +5,7 @@ Reusable GitHub Actions workflows and Renovate presets shared by [gaato](https:/
 ## MoonBit canary
 
 [`moonbit-canary.yml`](.github/workflows/moonbit-canary.yml) runs a repository's gates on the
-`latest` and `nightly` [ghcr.io/gaato/moonbit](https://github.com/gaato/moonbit-docker) images,
+`latest` (final), `1.0-rc` and `nightly` [ghcr.io/gaato/moonbit](https://github.com/gaato/moonbit-docker) images,
 so a toolchain change shows up before the pinned CI moves to it.
 
 ```yaml
@@ -29,6 +29,7 @@ jobs:
 | Input | Default | |
 |---|---|---|
 | `gates` | (required) | Command run from the repository root. Use the same entrypoint as CI, so the two cannot drift apart. |
+| `legacy-ref` | `""` | Full commit SHA for sources compatible with 0.10.22. Only used while `latest` reports that compiler. Leave empty where the current sources still work. |
 | `setup` | `""` | Command run before the gates, e.g. `apt-get update && apt-get install -y --no-install-recommends jq`. |
 | `uv` | `false` | Install [uv](https://docs.astral.sh/uv/). |
 | `runs-on` | `ubuntu-26.04` | Runner label. |
@@ -41,7 +42,8 @@ Node.js is already in the images. `moon update` runs before `setup`.
 Upstream adoption and release preparation follow
 [MoonBit maintenance](docs/moonbit-maintenance.md).
 [`moonbit-upstream-watch.yml`](.github/workflows/moonbit-upstream-watch.yml) opens the issue that
-starts a round once a new release has its image. The preset below is an
+starts a round once a new release has its image. Final and RC reviews have separate
+titles so that a new candidate cannot retitle a pending final review. The preset below is an
 available dependency matcher; it does not replace reviewing upstream changes
 and improving the repositories that use them.
 

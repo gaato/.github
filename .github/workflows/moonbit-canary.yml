@@ -1,11 +1,8 @@
 name: MoonBit canary
 
-# Runs a repository's own gates on the newest upstream MoonBit release (latest)
-# and on the nightly toolchain, from the ghcr.io/gaato/moonbit images. A
-# failure here with a green CI means the language or toolchain changed under
-# the repository. Read the two channels differently:
-#   latest  - the release users install has moved: fix it, then bump the
-#             pinned toolchain in the repository's CI.
+# Runs the caller's gates on three ghcr.io/gaato/moonbit image channels.
+#   latest  - the latest final release, which may predate the CI pin.
+#   1.0-rc  - the 1.0 candidate used by the official installer.
 #   nightly - an early warning of what the next release will do; nightly itself
 #             is sometimes broken, so confirm before changing anything.
 #
@@ -19,6 +16,11 @@ on:
         description: Shell command, run from the repository root, that runs the same gates as CI.
         required: true
         type: string
+      legacy-ref:
+        description: Last compatible commit for 0.10.22 if the caller now requires 1.0 APIs.
+        required: false
+        type: string
+        default: ""
       setup:
         description: Shell command run before the gates, e.g. installing apt packages.
         required: false
@@ -49,16 +51,33 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        channel: [latest, nightly]
+        channel: [latest, 1.0-rc, nightly]
     container:
       # The images are based on the official Node.js images, so the js target
       # needs no extra setup.
       image: ghcr.io/gaato/moonbit:${{ matrix.channel }}
     steps:
+      - name: Select sources for the installed toolchain
+        id: sources
+        env:
+          LEGACY_REF: ${{ inputs.legacy-ref }}
+          CHANNEL: ${{ matrix.channel }}
+        run: |
+          moon version --all > "$RUNNER_TEMP/toolchain"
+          cat "$RUNNER_TEMP/toolchain"
+          if [ "$CHANNEL" = latest ] && [ -n "$LEGACY_REF" ] &&
+             grep -q '^moonc v0\.10\.22+' "$RUNNER_TEMP/toolchain"; then
+            [ "${#LEGACY_REF}" -eq 40 ]
+            printf '%s\n' "$LEGACY_REF" | grep -Eq '^[0-9a-f]{40}$'
+            echo "ref=$LEGACY_REF" >> "$GITHUB_OUTPUT"
+            printf '0.10.22 compatibility check at %s (legacy sources).\n' "$LEGACY_REF" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ steps.sources.outputs.ref || github.sha }}
 
       - name: Trust the workspace (container runs as a different user)
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
@@ -67,31 +86,8 @@ jobs:
         if: ${{ inputs.uv }}
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
 
-      - name: Toolchain versions
-        run: moon version --all
-
       - name: Update registry index
         run: moon update
-
-      # MoonBit after 0.10.20 changes core/async in ways no single source
-      # follows on both toolchains: IO trait methods that 0.10.20 refuses,
-      # renamed functions. A repository keeps its code for the newer toolchain
-      # under compat/core_async_next, at the path the file takes in the tree
-      # with `.next` appended. On a toolchain whose IO traits have the new
-      # methods, this copies each one into place, adding a file or replacing
-      # the in-tree version; without compat/ it does nothing. gaato/mttp's own
-      # canary does the same. When the repository's pinned toolchain moves
-      # past 0.10.20, it moves the files into the tree and deletes compat/.
-      - name: Adopt compat/core_async_next on a toolchain that needs it
-        run: |
-          [ -d compat/core_async_next ] || exit 0
-          traits="${MOON_HOME:-$HOME/.moon}/lib/core/async/io/pkg.generated.mbti"
-          grep -q 'fn name(Self) -> String' "$traits" || exit 0
-          cd compat/core_async_next
-          find . -name '*.mbt.next' | while read -r next; do
-            cp "$next" "../../${next%.next}"
-            echo "adopted ${next%.next}"
-          done
 
       - name: Set up
         if: ${{ inputs.setup != '' }}
